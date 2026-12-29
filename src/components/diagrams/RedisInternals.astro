@@ -1,0 +1,45 @@
+<svg viewBox="0 0 720 334" role="img" aria-label="Kiến trúc bên trong Redis: client, tầng đọc ghi mạng, luồng chính thực thi tuần tự, bảng key và bảng hết hạn trong RAM, luồng nền và tiến trình con ghi đĩa">
+  <defs>
+    <marker id="ri" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"></path></marker>
+    <marker id="ri-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-accent"></path></marker>
+    <marker id="ri-alt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-alt"></path></marker>
+  </defs>
+  <rect x="12" y="64" width="100" height="42" rx="10" class="box"></rect>
+  <text x="62" y="90" text-anchor="middle" class="c">Client 1</text>
+  <path d="M112 85 L158 143" class="edge" marker-end="url(#ri)"></path>
+  <rect x="12" y="122" width="100" height="42" rx="10" class="box"></rect>
+  <text x="62" y="148" text-anchor="middle" class="c">Client 2</text>
+  <path d="M112 143 L158 143" class="edge" marker-end="url(#ri)"></path>
+  <rect x="12" y="180" width="100" height="42" rx="10" class="box"></rect>
+  <text x="62" y="206" text-anchor="middle" class="c">Client 3</text>
+  <path d="M112 201 L158 143" class="edge" marker-end="url(#ri)"></path>
+  <rect x="146" y="12" width="562" height="310" rx="16" class="box-ghost"></rect>
+  <text x="162" y="36" text-anchor="start" class="s mono fill-accent">Máy chạy Redis</text>
+  <rect x="162" y="108" width="128" height="70" rx="10" class="box"></rect>
+  <text x="226" y="139" text-anchor="middle" class="t">Đọc / ghi mạng</text>
+  <text x="226" y="157" text-anchor="middle" class="s">epoll, luồng I/O</text>
+  <rect x="330" y="96" width="160" height="94" rx="10" class="box-accent"></rect>
+  <text x="410" y="139" text-anchor="middle" class="t">Luồng chính</text>
+  <text x="410" y="157" text-anchor="middle" class="s">mỗi lúc một lệnh</text>
+  <rect x="540" y="64" width="152" height="60" rx="10" class="box-info"></rect>
+  <text x="616" y="90" text-anchor="middle" class="t">Bảng key</text>
+  <text x="616" y="108" text-anchor="middle" class="s">key → giá trị</text>
+  <rect x="540" y="162" width="152" height="60" rx="10" class="box-info"></rect>
+  <text x="616" y="188" text-anchor="middle" class="t">Bảng hết hạn</text>
+  <text x="616" y="206" text-anchor="middle" class="s">key → thời điểm</text>
+  <path d="M290 143 H326" class="edge-accent" marker-end="url(#ri-accent)"></path>
+  <path d="M490 128 L536 96" class="edge-accent" marker-end="url(#ri-accent)"></path>
+  <path d="M490 158 L536 190" class="edge-accent" marker-end="url(#ri-accent)"></path>
+  <rect x="162" y="252" width="160" height="54" rx="10" class="box-alt"></rect>
+  <text x="242" y="275" text-anchor="middle" class="c">Luồng nền</text>
+  <text x="242" y="293" text-anchor="middle" class="s">fsync, giải phóng RAM</text>
+  <rect x="344" y="252" width="160" height="54" rx="10" class="box-alt"></rect>
+  <text x="424" y="275" text-anchor="middle" class="c">Tiến trình con (fork)</text>
+  <text x="424" y="293" text-anchor="middle" class="s">ghi RDB, nén AOF</text>
+  <rect x="532" y="252" width="160" height="54" rx="10" class="box"></rect>
+  <text x="612" y="275" text-anchor="middle" class="c">Ổ đĩa</text>
+  <text x="612" y="293" text-anchor="middle" class="s">appendonly, dump.rdb</text>
+  <path d="M380 190 L250 248" class="edge-alt dashed" marker-end="url(#ri-alt)"></path>
+  <path d="M424 190 V248" class="edge-alt dashed" marker-end="url(#ri-alt)"></path>
+  <path d="M504 279 H528" class="edge-alt" marker-end="url(#ri-alt)"></path>
+</svg>

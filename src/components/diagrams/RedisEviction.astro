@@ -1,0 +1,38 @@
+<svg viewBox="0 0 720 274" role="img" aria-label="Luồng eviction: lệnh ghi mới, kiểm tra maxmemory, nếu vượt thì noeviction báo lỗi OOM, policy khác lấy mẫu 5 key và xoá key tệ nhất rồi lặp lại">
+  <defs>
+    <marker id="ev" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"></path></marker>
+    <marker id="ev-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-accent"></path></marker>
+    <marker id="ev-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-warn"></path></marker>
+  </defs>
+  <rect x="12" y="40" width="130" height="56" rx="10" class="box"></rect>
+  <text x="77" y="64" text-anchor="middle" class="t">Lệnh ghi mới</text>
+  <text x="77" y="82" text-anchor="middle" class="s">SET, INCR, LPUSH…</text>
+  <rect x="186" y="40" width="170" height="56" rx="10" class="box-accent"></rect>
+  <text x="271" y="64" text-anchor="middle" class="t">RAM vượt</text>
+  <text x="271" y="82" text-anchor="middle" class="s">maxmemory?</text>
+  <rect x="548" y="40" width="160" height="56" rx="10" class="box-accent"></rect>
+  <text x="628" y="64" text-anchor="middle" class="t">Chạy lệnh</text>
+  <text x="628" y="82" text-anchor="middle" class="s">trả về OK</text>
+  <path d="M142 68 H182" class="edge" marker-end="url(#ev)"></path>
+  <path d="M356 68 H544" class="edge-accent" marker-end="url(#ev-accent)"></path>
+  <text x="450" y="58" text-anchor="middle" class="s fill-accent">chưa vượt</text>
+  <path d="M271 96 V146" class="edge-warn" marker-end="url(#ev-warn)"></path>
+  <text x="281" y="126" text-anchor="start" class="s fill-warn">đã vượt</text>
+  <rect x="186" y="150" width="170" height="56" rx="10" class="box"></rect>
+  <text x="271" y="174" text-anchor="middle" class="t">Xem policy</text>
+  <text x="271" y="192" text-anchor="middle" class="s">maxmemory-policy</text>
+  <path d="M186 178 H146" class="edge-warn" marker-end="url(#ev-warn)"></path>
+  <rect x="12" y="150" width="130" height="56" rx="10" class="box-warn"></rect>
+  <text x="77" y="174" text-anchor="middle" class="t">Báo lỗi OOM</text>
+  <text x="77" y="192" text-anchor="middle" class="s">noeviction</text>
+  <path d="M356 178 H396" class="edge-accent" marker-end="url(#ev-accent)"></path>
+  <rect x="400" y="150" width="140" height="56" rx="10" class="box"></rect>
+  <text x="470" y="174" text-anchor="middle" class="t">Lấy mẫu 5 key</text>
+  <text x="470" y="192" text-anchor="middle" class="s">ngẫu nhiên</text>
+  <path d="M540 178 H564" class="edge-accent" marker-end="url(#ev-accent)"></path>
+  <rect x="568" y="150" width="140" height="56" rx="10" class="box"></rect>
+  <text x="638" y="174" text-anchor="middle" class="t">Xoá key tệ nhất</text>
+  <text x="638" y="192" text-anchor="middle" class="s">theo LRU / LFU / TTL</text>
+  <path d="M638 206 V240 H271 V210" class="edge-accent dashed" marker-end="url(#ev-accent)"></path>
+  <text x="455" y="260" text-anchor="middle" class="s">lặp lại đến khi RAM xuống dưới ngưỡng, rồi chạy lệnh</text>
+</svg>

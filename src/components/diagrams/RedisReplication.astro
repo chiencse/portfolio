@@ -1,0 +1,39 @@
+<svg viewBox="0 0 720 310" role="img" aria-label="Replication: client ghi vào primary, primary trả lời OK ngay rồi gửi lệnh bất đồng bộ cho replica; replica mất kết nối ngắn thì lấy phần thiếu từ backlog">
+  <defs>
+    <marker id="rp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"></path></marker>
+    <marker id="rp-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-accent"></path></marker>
+    <marker id="rp-alt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-alt"></path></marker>
+    <marker id="rp-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-warn"></path></marker>
+  </defs>
+  <rect x="12" y="110" width="104" height="56" rx="10" class="box"></rect>
+  <text x="64" y="143" text-anchor="middle" class="t">Client</text>
+  <rect x="166" y="12" width="250" height="262" rx="16" class="box-ghost"></rect>
+  <text x="182" y="36" text-anchor="start" class="t fill-accent">Primary</text>
+  <rect x="182" y="50" width="218" height="48" rx="10" class="box-accent"></rect>
+  <text x="291" y="79" text-anchor="middle" class="c">1. Ghi vào RAM</text>
+  <rect x="182" y="126" width="218" height="54" rx="10" class="box"></rect>
+  <text x="291" y="149" text-anchor="middle" class="c">Buffer từng replica</text>
+  <text x="291" y="167" text-anchor="middle" class="s">gửi lệnh liên tục</text>
+  <rect x="182" y="204" width="218" height="54" rx="10" class="box-alt"></rect>
+  <text x="291" y="227" text-anchor="middle" class="c">Backlog (vòng tròn)</text>
+  <text x="291" y="245" text-anchor="middle" class="s">giữ các lệnh gần nhất</text>
+  <path d="M116 128 L178 80" class="edge-accent" marker-end="url(#rp-accent)"></path>
+  <path d="M182 90 L120 146" class="edge dashed" marker-end="url(#rp)"></path>
+  <text x="64" y="186" text-anchor="middle" class="s">2. OK ngay,</text>
+  <text x="64" y="202" text-anchor="middle" class="s">không chờ</text>
+  <text x="64" y="218" text-anchor="middle" class="s">replica</text>
+  <path d="M291 98 V122" class="edge" marker-end="url(#rp)"></path>
+  <rect x="540" y="12" width="168" height="262" rx="16" class="box-ghost"></rect>
+  <text x="556" y="36" text-anchor="start" class="t fill-info">Replica</text>
+  <rect x="556" y="126" width="136" height="54" rx="10" class="box-info"></rect>
+  <text x="624" y="149" text-anchor="middle" class="c">Áp dụng lệnh</text>
+  <text x="624" y="167" text-anchor="middle" class="s">chỉ phục vụ đọc</text>
+  <rect x="556" y="204" width="136" height="54" rx="10" class="box"></rect>
+  <text x="624" y="227" text-anchor="middle" class="c">Kết nối lại</text>
+  <text x="624" y="245" text-anchor="middle" class="s">báo offset đã có</text>
+  <path d="M400 153 H552" class="edge-accent" marker-end="url(#rp-accent)"></path>
+  <text x="478" y="143" text-anchor="middle" class="s">3. bất đồng bộ</text>
+  <path d="M400 231 H552" class="edge-alt dashed" marker-end="url(#rp-alt)"></path>
+  <text x="478" y="221" text-anchor="middle" class="s">gửi phần thiếu</text>
+  <text x="360" y="298" text-anchor="middle" class="s fill-warn">Thiếu nhiều hơn backlog giữ được → phải đồng bộ lại toàn bộ bằng RDB</text>
+</svg>

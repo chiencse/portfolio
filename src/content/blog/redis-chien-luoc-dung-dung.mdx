@@ -1,17 +1,25 @@
 ---
 title: 'Redis dùng cho đúng: cache, quota, khoá và câu hỏi "mất key thì sao?"'
-description: Redis vừa là cache vừa là sổ cái, và trộn hai vai trò đó là nguồn gốc của nhiều sự cố. Cách phân loại key, chọn eviction, chống cache stampede, viết quota và khoá bằng Lua cho đúng.
+description: Redis vừa là cache vừa là sổ cái, và trộn hai vai trò đó là nguồn gốc của nhiều sự cố. Kiến trúc bên trong bằng hình, cách phân loại key, maxmemory và eviction, chống cache stampede, viết quota và khoá bằng Lua cho đúng.
 pubDate: 2026-12-29T22:00:00+07:00
 tags: [redis, distributed-systems, backend]
 ---
 
 import Figure from '@/components/blog/Figure.astro';
 import Callout from '@/components/blog/Callout.astro';
+import RedisEviction from '@/components/diagrams/RedisEviction.astro';
+import RedisInternals from '@/components/diagrams/RedisInternals.astro';
 import RedisKeyClasses from '@/components/diagrams/RedisKeyClasses.astro';
+import RedisPersistence from '@/components/diagrams/RedisPersistence.astro';
+import RedisReplication from '@/components/diagrams/RedisReplication.astro';
 
 Redis dễ dùng đến mức ta hay bỏ qua câu hỏi quan trọng nhất: **dữ liệu trong đó có được phép mất không?** Bài này bắt đầu từ câu hỏi đó, rồi đi qua các mẫu dùng Redis hay gặp nhất và chỗ dễ sai của từng mẫu.
 
 ## Vì sao Redis nhanh, và cái giá của nó
+
+<Figure caption="Luồng chính thực thi từng lệnh một. Việc nặng như ghi đĩa và giải phóng bộ nhớ được đẩy sang luồng nền hoặc tiến trình con.">
+  <RedisInternals />
+</Figure>
 
 Dữ liệu nằm trong RAM, và các lệnh được thực thi **tuần tự trên một luồng chính**. Nhờ vậy mỗi lệnh là nguyên tử mà không cần khoá. Các bản mới có thêm luồng phụ cho việc đọc ghi mạng, nhưng phần thực thi lệnh vẫn tuần tự.
 
@@ -40,6 +48,59 @@ Mất key là **sai nghiệp vụ**: trừ quota hai lần, cộng điểm hai l
 <Callout type="tip" title="Khi không chắc">
 Nếu bạn không giải thích được vì sao mất key này chỉ là cache miss, hãy coi nó là sổ cái. "Khoá" cũng phải xét theo thứ nó bảo vệ: khoá chống trừ tiền hai lần là sổ cái, còn khoá chống dựng lại cache hai lần thì mất cũng chỉ tốn thêm một lần tính.
 </Callout>
+
+## Khi RAM đầy: maxmemory và eviction
+
+`maxmemory` là ngưỡng RAM, `maxmemory-policy` quyết định làm gì khi chạm ngưỡng. Việc xoá bớt key để lấy chỗ gọi là **eviction**.
+
+<Figure caption="Ngưỡng được kiểm tra trước khi chạy lệnh. Tuỳ policy mà Redis từ chối lệnh hoặc xoá bớt key.">
+  <RedisEviction />
+</Figure>
+
+```text title="redis.conf cho một Redis làm cache"
+maxmemory 6gb
+maxmemory-policy allkeys-lru
+maxmemory-samples 5
+```
+
+<Callout type="warning" title="Mặc định là không giới hạn">
+Trên máy 64-bit, `maxmemory` mặc định bằng 0, tức Redis cứ phình ra cho tới khi hệ điều hành kill nó. Hãy luôn đặt ngưỡng, kể cả khi bạn chọn `noeviction`.
+</Callout>
+
+| Policy | Khi đầy RAM | Hợp với |
+| --- | --- | --- |
+| `noeviction` (mặc định) | Không xoá gì, từ chối lệnh cần thêm RAM | Sổ cái: quota, số dư, chống trùng |
+| `allkeys-lru` | Xoá key **lâu chưa được dùng** | Cache thông thường |
+| `allkeys-lfu` | Xoá key **ít được dùng** | Cache có nhóm key nóng ổn định |
+| `volatile-lru`, `volatile-lfu` | Như trên, chỉ xét key có TTL | Một số key không được phép xoá |
+| `volatile-ttl` | Xoá key sắp hết hạn trước | TTL phản ánh độ quan trọng |
+
+Có hai điều dễ hiểu nhầm:
+
+- **LRU ở đây chỉ gần đúng.** Lưu thứ tự truy cập của mọi key rất tốn RAM, nên Redis lấy mẫu ngẫu nhiên vài key rồi xoá key lâu chưa dùng nhất trong số đó. Tăng `maxmemory-samples` thì chính xác hơn nhưng tốn CPU hơn.
+- **Nhóm `volatile-*` cần key có TTL.** Nếu không key nào có TTL thì nó hoạt động như `noeviction`: lệnh ghi báo lỗi.
+
+Với `noeviction`, khi đầy bạn sẽ thấy lỗi này. Lệnh đọc và lệnh xoá vẫn chạy bình thường:
+
+```text
+> SET k v
+(error) OOM command not allowed when used memory > 'maxmemory'.
+```
+
+### Eviction khi có replica
+
+**Primary quyết định xoá key nào**, rồi gửi lệnh xoá sang replica. Mặc định replica bỏ qua `maxmemory` của chính nó (`replica-ignore-maxmemory yes`), vì nếu mỗi bên tự xoá thì dữ liệu sẽ lệch nhau.
+
+Mình thử trên Redis 8.10.1: primary có ngưỡng 20 MB, replica cố tình đặt ngưỡng 10 MB, rồi ghi quá sức chứa.
+
+| | Primary | Replica |
+| --- | --- | --- |
+| Ngưỡng đã đặt | 20 MB | 10 MB |
+| RAM đang dùng | 20,01 MB | **19,87 MB** |
+| Số key tự xoá | 20.093 | **0** |
+| Số key còn lại | 16.906 | 16.906 |
+
+Vì vậy máy chạy replica cần RAM tương đương primary. Và **đừng đặt `maxmemory` bằng RAM của máy**: buffer gửi cho replica không được tính khi xét ngưỡng, còn lúc fork để ghi đĩa cũng tốn thêm bộ nhớ. Khoảng 60–75% RAM là điểm khởi đầu hợp lý, sau đó chỉnh theo số đo.
 
 ## Mẫu 1: cache-aside, và ba cách nó làm sập database
 
@@ -138,6 +199,10 @@ Ngay cả khi viết đúng, khoá Redis vẫn chỉ là khoá **tối ưu**. Pr
 
 ## Độ bền: Redis giữ được bao nhiêu dữ liệu khi chết?
 
+<Figure caption="RDB và AOF có thể bật cùng lúc. Khi khởi động lại, Redis ưu tiên AOF vì đầy đủ hơn.">
+  <RedisPersistence />
+</Figure>
+
 | Cấu hình | Mất tối đa khi process hoặc máy chết | Ghi chú |
 | --- | --- | --- |
 | Không persistence | Tất cả | Hợp với cache thuần |
@@ -147,10 +212,17 @@ Ngay cả khi viết đúng, khoá Redis vẫn chỉ là khoá **tối ưu**. Pr
 
 Replica giúp **sống tiếp** khi một máy chết, nhưng việc sao chép là **bất đồng bộ**: master trả lời "OK" trước khi replica nhận được. Nghĩa là có replica rồi vẫn có thể mất vài lệnh ghi cuối cùng.
 
+<Figure caption="Client nhận OK ở bước 2, trước khi replica nhận được lệnh ở bước 3. Khoảng hở đó là nơi dữ liệu có thể mất.">
+  <RedisReplication />
+</Figure>
+
+Khi replica mất kết nối trong chốc lát, nó báo offset đã nhận và primary gửi phần thiếu từ **backlog**. Nếu mất kết nối quá lâu, phần thiếu đã bị ghi đè, và primary phải gửi lại toàn bộ dữ liệu. Với dữ liệu lớn, hãy tăng `repl-backlog-size` để tránh việc này.
+
 ## Checklist
 
 - [ ] Mỗi loại key trả lời được: mất nó là sai dữ liệu hay chỉ là cache miss?
 - [ ] Sổ cái và cache nằm ở hai Redis riêng, với `maxmemory-policy` khác nhau.
+- [ ] Đã đặt `maxmemory`, thấp hơn RAM của máy, trên cả primary lẫn replica.
 - [ ] Mọi key cache đều có TTL, và TTL có jitter.
 - [ ] Logic "đọc rồi quyết định rồi ghi" nằm trong một lệnh hoặc một script Lua.
 - [ ] Khoá có TTL, có token, và chỉ chủ khoá mới xoá được.

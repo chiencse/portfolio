@@ -7,6 +7,7 @@ tags: [redis, redis-cluster, distributed-systems, backend]
 
 import Figure from '@/components/blog/Figure.astro';
 import Callout from '@/components/blog/Callout.astro';
+import RedisFailover from '@/components/diagrams/RedisFailover.astro';
 import RedisSlots from '@/components/diagrams/RedisSlots.astro';
 
 Một Redis đơn bị giới hạn bởi RAM của một máy và một luồng thực thi. Replica giúp chịu lỗi và chia tải đọc, nhưng **không** tăng dung lượng, vì mỗi replica giữ toàn bộ dữ liệu. Redis Cluster giải quyết phần đó: chia key cho nhiều máy.
@@ -96,6 +97,10 @@ Mình ghi liên tục vào hai key ở hai shard khác nhau, rồi `docker kill`
 | Giây 0 đến khoảng 6 | Không ghi được | OK |
 | Khoảng giây 6 đến 7 | Không ghi được | Không ghi được |
 | Từ khoảng giây 7 | OK, replica đã lên thay | OK |
+
+<Figure caption="Vì sao có khoảng gián đoạn: cluster phải chắc chắn master đã chết rồi mới bầu replica lên thay. Mốc thời gian lấy từ thử nghiệm ở trên.">
+  <RedisFailover />
+</Figure>
 
 Hai điều rút ra:
 

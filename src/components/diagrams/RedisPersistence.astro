@@ -1,0 +1,38 @@
+<svg viewBox="0 0 720 276" role="img" aria-label="Hai cơ chế lưu xuống đĩa: RDB fork tiến trình con để chụp ảnh toàn bộ, AOF ghi nhật ký từng lệnh và fsync mỗi giây">
+  <defs>
+    <marker id="pe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"></path></marker>
+    <marker id="pe-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-accent"></path></marker>
+    <marker id="pe-alt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-alt"></path></marker>
+  </defs>
+  <rect x="12" y="96" width="130" height="84" rx="10" class="box-accent"></rect>
+  <text x="77" y="134" text-anchor="middle" class="t">Dữ liệu</text>
+  <text x="77" y="152" text-anchor="middle" class="s">trong RAM</text>
+  <rect x="180" y="12" width="528" height="116" rx="16" class="box-ghost"></rect>
+  <text x="196" y="36" text-anchor="start" class="t fill-alt">RDB: chụp ảnh định kỳ</text>
+  <rect x="196" y="52" width="140" height="58" rx="10" class="box"></rect>
+  <text x="266" y="77" text-anchor="middle" class="t">fork()</text>
+  <text x="266" y="95" text-anchor="middle" class="s">tiến trình con</text>
+  <rect x="372" y="52" width="150" height="58" rx="10" class="box"></rect>
+  <text x="447" y="77" text-anchor="middle" class="t">Copy-on-write</text>
+  <text x="447" y="95" text-anchor="middle" class="s">tốn thêm RAM khi ghi</text>
+  <rect x="558" y="52" width="134" height="58" rx="10" class="box-alt"></rect>
+  <text x="625" y="77" text-anchor="middle" class="t">dump.rdb</text>
+  <text x="625" y="95" text-anchor="middle" class="s">ảnh toàn bộ</text>
+  <path d="M142 122 L192 86" class="edge-alt" marker-end="url(#pe-alt)"></path>
+  <path d="M336 81 H368" class="edge-alt" marker-end="url(#pe-alt)"></path>
+  <path d="M522 81 H554" class="edge-alt" marker-end="url(#pe-alt)"></path>
+  <rect x="180" y="148" width="528" height="116" rx="16" class="box-ghost"></rect>
+  <text x="196" y="172" text-anchor="start" class="t fill-accent">AOF: ghi nhật ký từng lệnh</text>
+  <rect x="196" y="188" width="140" height="58" rx="10" class="box"></rect>
+  <text x="266" y="213" text-anchor="middle" class="t">Buffer</text>
+  <text x="266" y="231" text-anchor="middle" class="s">mỗi lệnh ghi</text>
+  <rect x="372" y="188" width="150" height="58" rx="10" class="box"></rect>
+  <text x="447" y="213" text-anchor="middle" class="t">fsync</text>
+  <text x="447" y="231" text-anchor="middle" class="s">everysec: mỗi giây</text>
+  <rect x="558" y="188" width="134" height="58" rx="10" class="box-accent"></rect>
+  <text x="625" y="213" text-anchor="middle" class="t">appendonly</text>
+  <text x="625" y="231" text-anchor="middle" class="s">chạy lại khi khởi động</text>
+  <path d="M142 154 L192 210" class="edge-accent" marker-end="url(#pe-accent)"></path>
+  <path d="M336 217 H368" class="edge-accent" marker-end="url(#pe-accent)"></path>
+  <path d="M522 217 H554" class="edge-accent" marker-end="url(#pe-accent)"></path>
+</svg>

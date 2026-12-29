@@ -146,7 +146,7 @@ finally:
     consumer.close()
 ```
 
-Mở hai terminal cùng chạy consumer này, Kafka sẽ tự **rebalance** và chia 3 partition cho 2 consumer. Tắt một consumer thì consumer còn lại nhận hết partition.
+Mở hai terminal cùng chạy consumer này, Kafka sẽ tự **rebalance** và chia 3 partition cho 2 consumer. Tắt một consumer thì consumer còn lại nhận hết partition. Chi tiết nằm ở bài [Kafka chuyên sâu](../kafka-lag-rebalance-chuyen-sau/).
 
 <Callout type="tip" title="Vì sao tắt auto commit?">
 Với auto commit, Kafka có thể commit offset **trước khi** bạn xử lý xong. Nếu app crash đúng lúc đó, message bị mất. Commit thủ công sau khi xử lý sẽ cho bạn đảm bảo *at-least-once*: không mất, nhưng có thể nhận trùng. Cách xử lý trùng lặp nằm trong bài [Outbox và idempotent consumer](../kafka-outbox-idempotent-consumer/).
@@ -185,3 +185,5 @@ Phát hiện bug trong consumer tính điểm thưởng? Sửa bug, reset offset
 | Key | Quyết định partition; cùng key thì cùng thứ tự |
 | Offset | Vị trí trong partition; consumer tự commit |
 | Consumer group | Chia partition trong group; khác group thì mỗi group nhận đủ |
+
+Bài tiếp theo: [Kafka chuyên sâu: replication, consumer lag và rebalance](../kafka-lag-rebalance-chuyen-sau/).

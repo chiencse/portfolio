@@ -1,0 +1,72 @@
+<svg viewBox="0 0 720 304" role="img" aria-label="So sánh rebalance eager và cooperative khi consumer thứ hai vào group: eager thu hồi cả bốn partition, cooperative chỉ thu hồi hai">
+  <rect x="12" y="12" width="696" height="132" rx="16" class="box-ghost"></rect>
+  <text x="28" y="38" text-anchor="start" class="t fill-warn">Eager</text>
+  <text x="28" y="56" text-anchor="start" class="s">thu hồi tất cả</text>
+  <text x="276" y="34" text-anchor="middle" class="s">Trước</text>
+  <text x="446" y="34" text-anchor="middle" class="s">Đang chia lại</text>
+  <text x="616" y="34" text-anchor="middle" class="s">Sau</text>
+  <rect x="200" y="46" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="217.5" y="67" text-anchor="middle" class="c">P0</text>
+  <rect x="239" y="46" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="256.5" y="67" text-anchor="middle" class="c">P1</text>
+  <rect x="278" y="46" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="295.5" y="67" text-anchor="middle" class="c">P2</text>
+  <rect x="317" y="46" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="334.5" y="67" text-anchor="middle" class="c">P3</text>
+  <rect x="370" y="46" width="35" height="34" rx="8" class="box-warn"></rect>
+  <text x="387.5" y="67" text-anchor="middle" class="c">P0</text>
+  <rect x="409" y="46" width="35" height="34" rx="8" class="box-warn"></rect>
+  <text x="426.5" y="67" text-anchor="middle" class="c">P1</text>
+  <rect x="448" y="46" width="35" height="34" rx="8" class="box-warn"></rect>
+  <text x="465.5" y="67" text-anchor="middle" class="c">P2</text>
+  <rect x="487" y="46" width="35" height="34" rx="8" class="box-warn"></rect>
+  <text x="504.5" y="67" text-anchor="middle" class="c">P3</text>
+  <text x="276" y="98" text-anchor="middle" class="s">C1 giữ cả 4</text>
+  <text x="446" y="98" text-anchor="middle" class="s fill-warn">cả group dừng</text>
+  <rect x="12" y="160" width="696" height="132" rx="16" class="box-ghost"></rect>
+  <text x="28" y="186" text-anchor="start" class="t fill-accent">Cooperative</text>
+  <text x="28" y="204" text-anchor="start" class="s">chỉ thu phần cần chuyển</text>
+  <text x="276" y="182" text-anchor="middle" class="s">Trước</text>
+  <text x="446" y="182" text-anchor="middle" class="s">Đang chia lại</text>
+  <text x="616" y="182" text-anchor="middle" class="s">Sau</text>
+  <rect x="200" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="217.5" y="215" text-anchor="middle" class="c">P0</text>
+  <rect x="239" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="256.5" y="215" text-anchor="middle" class="c">P1</text>
+  <rect x="278" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="295.5" y="215" text-anchor="middle" class="c">P2</text>
+  <rect x="317" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="334.5" y="215" text-anchor="middle" class="c">P3</text>
+  <rect x="370" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="387.5" y="215" text-anchor="middle" class="c">P0</text>
+  <rect x="409" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="426.5" y="215" text-anchor="middle" class="c">P1</text>
+  <rect x="448" y="194" width="35" height="34" rx="8" class="box-warn"></rect>
+  <text x="465.5" y="215" text-anchor="middle" class="c">P2</text>
+  <rect x="487" y="194" width="35" height="34" rx="8" class="box-warn"></rect>
+  <text x="504.5" y="215" text-anchor="middle" class="c">P3</text>
+  <text x="276" y="246" text-anchor="middle" class="s">C1 giữ cả 4</text>
+  <text x="446" y="246" text-anchor="middle" class="s fill-accent">P0, P1 vẫn chạy</text>
+  <rect x="540" y="46" width="35" height="34" rx="8" class="box-info"></rect>
+  <text x="557.5" y="67" text-anchor="middle" class="c">P0</text>
+  <rect x="579" y="46" width="35" height="34" rx="8" class="box-info"></rect>
+  <text x="596.5" y="67" text-anchor="middle" class="c">P1</text>
+  <rect x="618" y="46" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="635.5" y="67" text-anchor="middle" class="c">P2</text>
+  <rect x="657" y="46" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="674.5" y="67" text-anchor="middle" class="c">P3</text>
+  <text x="540" y="98" text-anchor="start" class="s fill-accent">C1: P2, P3</text>
+  <text x="692" y="98" text-anchor="end" class="s fill-info">C2: P0, P1</text>
+  <rect x="540" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="557.5" y="215" text-anchor="middle" class="c">P0</text>
+  <rect x="579" y="194" width="35" height="34" rx="8" class="box-accent"></rect>
+  <text x="596.5" y="215" text-anchor="middle" class="c">P1</text>
+  <rect x="618" y="194" width="35" height="34" rx="8" class="box-info"></rect>
+  <text x="635.5" y="215" text-anchor="middle" class="c">P2</text>
+  <rect x="657" y="194" width="35" height="34" rx="8" class="box-info"></rect>
+  <text x="674.5" y="215" text-anchor="middle" class="c">P3</text>
+  <text x="540" y="246" text-anchor="start" class="s fill-accent">C1: P0, P1</text>
+  <text x="692" y="246" text-anchor="end" class="s fill-info">C2: P2, P3</text>
+  <text x="28" y="130" text-anchor="start" class="s">cam: partition không ai xử lý</text>
+  <text x="28" y="278" text-anchor="start" class="s">cam: partition không ai xử lý</text>
+</svg>

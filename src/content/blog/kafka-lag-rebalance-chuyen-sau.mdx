@@ -1,0 +1,237 @@
+---
+title: 'Kafka chuyên sâu: replication, consumer lag và rebalance, từ tổng quát đến chi tiết'
+description: Đi từ bức tranh toàn cụm xuống từng cơ chế — ISR và acks, segment và compaction, consumer lag, rebalance eager với cooperative. Có hình, số đo thật và những cấu hình đáng nhớ.
+pubDate: 2026-12-29T23:00:00+07:00
+tags: [kafka, distributed-systems, backend]
+---
+
+import Figure from '@/components/blog/Figure.astro';
+import Callout from '@/components/blog/Callout.astro';
+import KafkaLag from '@/components/diagrams/KafkaLag.astro';
+import KafkaRebalance from '@/components/diagrams/KafkaRebalance.astro';
+import KafkaReplication from '@/components/diagrams/KafkaReplication.astro';
+import KafkaSegments from '@/components/diagrams/KafkaSegments.astro';
+
+Bài [Kafka từ con số 0](../kafka-co-ban/) giới thiệu topic, partition, offset và consumer group. Bài này đi tiếp vào bên trong, theo thứ tự từ ngoài vào: cụm máy, đường ghi, cách lưu, đường đọc, rồi tới hai thứ hay gây sự cố nhất là **consumer lag** và **rebalance**.
+
+Các số đo trong bài lấy từ một broker Kafka 3.5 chạy bằng Docker, topic có 4 partition.
+
+## Tầng 1: cụm Kafka
+
+<Figure caption="Mỗi partition có một leader nhận đọc ghi, các follower chép theo. Leader được rải đều để chia tải.">
+  <KafkaReplication />
+</Figure>
+
+| Thành phần | Vai trò |
+| --- | --- |
+| **Broker** | Một server Kafka, giữ một phần các partition |
+| **Leader** | Bản chính của một partition, nhận mọi lệnh ghi và mặc định cả lệnh đọc |
+| **Follower** | Bản sao, liên tục kéo dữ liệu từ leader |
+| **ISR** (in-sync replicas) | Các bản sao đang theo kịp leader |
+| **Controller** | Quản lý metadata và chọn leader mới khi broker chết |
+| **Group coordinator** | Broker phụ trách một consumer group: theo dõi thành viên, lưu offset |
+
+Khi một broker chết, controller chọn leader mới **trong ISR**. Follower bị tụt lại quá lâu sẽ bị loại khỏi ISR, nên nó không được lên thay và làm mất dữ liệu.
+
+## Tầng 2: đường ghi
+
+Producer không gửi từng message. Nó gom thành **batch** theo partition, nén lại rồi mới gửi. `linger.ms` là thời gian chờ thêm để batch đầy hơn, `batch.size` là kích thước tối đa.
+
+Độ an toàn của lệnh ghi do `acks` quyết định:
+
+| `acks` | Leader trả lời khi | Rủi ro |
+| --- | --- | --- |
+| `0` | Producer không chờ | Mất mà không biết |
+| `1` | Leader đã ghi | Mất nếu leader chết trước khi follower kịp chép |
+| `all` | Mọi bản sao **trong ISR** đã ghi | An toàn nhất |
+
+<Callout type="warning" title="acks=all một mình là chưa đủ">
+Nếu hai follower đều rớt khỏi ISR thì "mọi bản sao trong ISR" chỉ còn mỗi leader. Hãy đi kèm `min.insync.replicas=2` với replication factor 3: khi còn dưới 2 bản sao theo kịp, Kafka từ chối ghi thay vì âm thầm kém an toàn. Bộ ba này chịu được một broker chết mà vẫn ghi bình thường.
+</Callout>
+
+**Idempotent producer** (`enable.idempotence=true`) gắn số thứ tự cho mỗi batch, để broker nhận ra và bỏ qua batch bị gửi lại do lỗi mạng. Nó chỉ chặn trùng do *producer tự retry*. Ứng dụng của bạn gọi gửi hai lần thì vẫn là hai message.
+
+## Tầng 3: Kafka lưu dữ liệu thế nào
+
+<Figure caption="Partition là một chuỗi file. Retention xoá nguyên segment cũ; compaction giữ lại bản mới nhất của mỗi key.">
+  <KafkaSegments />
+</Figure>
+
+Mỗi partition được cắt thành nhiều file gọi là **segment**. Chỉ segment cuối cùng đang được ghi. Kafka nhanh nhờ ghi nối tuần tự, tận dụng page cache của hệ điều hành, và chuyển dữ liệu thẳng từ page cache ra mạng khi không bật TLS.
+
+Có hai cách dọn dữ liệu cũ, chọn bằng `cleanup.policy`:
+
+- **`delete`** xoá theo thời gian hoặc dung lượng. Kafka xoá **cả segment**, nên message có thể sống lâu hơn `retention.ms` một chút.
+- **`compact`** giữ lại ít nhất bản mới nhất của **mỗi key**. Hợp với dữ liệu dạng trạng thái, như cấu hình hay hồ sơ người dùng. Muốn xoá hẳn một key thì gửi message có value là null, gọi là **tombstone**.
+
+## Tầng 4: đường đọc và các loại offset
+
+| Tên | Nghĩa |
+| --- | --- |
+| **Log end offset** | Vị trí message tiếp theo sẽ được ghi |
+| **High watermark** | Ranh giới mà mọi bản sao trong ISR đã có. Consumer chỉ đọc được tới đây |
+| **Position** | Consumer đang đọc tới đâu, chỉ nằm trong bộ nhớ của nó |
+| **Committed offset** | Vị trí đã lưu lên Kafka, là chỗ đọc tiếp sau khi khởi động lại |
+
+Khoảng giữa *committed* và *position* là những message sẽ bị **xử lý lại** nếu consumer chết ngay lúc này. Offset được lưu trong một topic nội bộ tên `__consumer_offsets`, bản thân nó cũng là một topic compact.
+
+## Tầng 5: consumer lag
+
+<Figure caption="Lag là khoảng cách giữa cuối log và offset đã commit, tính riêng cho từng partition.">
+  <KafkaLag />
+</Figure>
+
+<Callout type="concept" title="Consumer lag">
+Số message đã nằm trong partition nhưng group **chưa commit**. Lag bằng log end offset trừ committed offset.
+</Callout>
+
+Lag khác 0 là bình thường. Điều cần nhìn là **xu hướng**:
+
+| Biểu đồ lag | Thường có nghĩa là |
+| --- | --- |
+| Dao động quanh mức thấp | Khoẻ mạnh |
+| Tăng vọt rồi giảm dần | Có đợt tải, hoặc vừa deploy hay rebalance |
+| Tăng đều không giảm | Xử lý chậm hơn tốc độ ghi |
+| Chỉ một partition tăng | Key bị lệch, hoặc kẹt ở một message hỏng |
+| Đứng yên ở mức cao, offset không nhích | Consumer treo, hoặc rebalance lặp liên tục |
+
+### Bao lâu thì đuổi kịp?
+
+```text
+thời gian đuổi kịp = lag / (tốc độ xử lý − tốc độ ghi)
+```
+
+Ví dụ lag 1,2 triệu, ghi vào 5.000 message/giây, xử lý được 8.000 message/giây: cần 400 giây, tức gần 7 phút. Nếu chỉ xử lý được 5.200 thì cần **100 phút**. Vì vậy hệ thống cần dư công suất, không chỉ vừa đủ.
+
+Cũng nên cảnh báo theo **thời gian trễ** thay vì số message. Lag 10.000 là một giây ở topic này nhưng là cả tiếng ở topic khác.
+
+### Xem lag, và một cái bẫy
+
+```bash
+kafka-consumer-groups --bootstrap-server localhost:9092 --describe --group billing
+```
+
+Mình ghi 4.000 message vào 4 partition, cho group `billing` đọc 1.500 rồi dừng:
+
+```text
+GROUP    TOPIC   PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG
+billing  orders  0          1040            1040            0
+billing  orders  1          460             1002            542
+```
+
+Cộng lại là 542, nhưng thực tế còn **2.500** message chưa đọc. Partition 2 và 3 không hiện ra vì group đã dừng và chưa từng commit offset nào ở đó. Khi làm dashboard, hãy so số partition có dữ liệu lag với số partition thật của topic.
+
+<Callout type="warning" title="Lag vượt quá retention là mất dữ liệu">
+Kafka xoá theo retention mà không chờ consumer. Nếu offset cần đọc đã bị xoá, consumer nhảy theo `auto.offset.reset`. Với `latest`, nó bỏ qua toàn bộ phần còn lại **mà không báo lỗi**.
+</Callout>
+
+### Xử lý khi lag tăng
+
+1. **Tìm chỗ chậm trước.** Phần lớn thời gian thường nằm ở database hoặc API bên ngoài, không phải ở Kafka.
+2. **Xử lý theo lô.** Một lệnh insert 500 dòng nhanh hơn nhiều so với 500 lệnh insert.
+3. **Thêm consumer**, nhưng chỉ tới bằng số partition. Nhiều hơn là ngồi chơi.
+4. **Thêm partition** nếu đã chạm trần. Key sẽ được phân bổ lại, nên thứ tự theo key bị gián đoạn lúc chuyển.
+5. **Song song bên trong consumer.** Chia message theo key cho nhiều worker, và chỉ commit tới offset mà mọi message trước đó đã xong.
+
+## Tầng 6: rebalance
+
+<Callout type="concept" title="Rebalance">
+Quá trình chia lại partition giữa các consumer trong một group. Nó xảy ra khi có consumer vào, ra, bị coi là chết, hoặc khi số partition của topic thay đổi.
+</Callout>
+
+### Kafka biết consumer còn sống bằng cách nào?
+
+Có **hai** đồng hồ độc lập, và nhầm lẫn giữa chúng là nguồn gốc của nhiều sự cố. Giá trị mặc định dưới đây là của Java client:
+
+| Cấu hình | Mặc định | Phát hiện |
+| --- | --- | --- |
+| `session.timeout.ms` | 45 giây | Process **chết** hoặc mất mạng, vì ngừng gửi heartbeat |
+| `max.poll.interval.ms` | 5 phút | Process **sống nhưng kẹt**, vì quá lâu không gọi `poll()` |
+
+Heartbeat chạy ở luồng riêng, nên consumer xử lý chậm vẫn gửi heartbeat đều. Đồng hồ thứ hai sinh ra để bắt trường hợp đó.
+
+<Callout type="warning" title="Vòng lặp rebalance">
+Xử lý một lô mất hơn 5 phút, consumer bị loại khỏi group. Partition sang consumer khác, nó đọc lại **đúng lô đó**, cũng quá 5 phút, và cũng bị loại. Lag đứng yên trong khi CPU vẫn cao. Cách sửa: giảm `max.poll.records`, xử lý nhanh hơn, hoặc tăng `max.poll.interval.ms`.
+</Callout>
+
+### Eager và cooperative
+
+<Figure caption="Cùng một tình huống: consumer thứ hai vào group. Eager thu hồi tất cả; cooperative chỉ thu hồi phần cần chuyển.">
+  <KafkaRebalance />
+</Figure>
+
+- **Eager**: mọi consumer trả lại **toàn bộ** partition rồi chờ chia lại. Trong lúc đó cả group ngừng xử lý.
+- **Cooperative**: chỉ những partition phải đổi chủ mới bị thu hồi. Phần còn lại chạy tiếp, đổi lại cần thêm một vòng trao đổi.
+
+Log thật của consumer đầu tiên khi consumer thứ hai vào:
+
+```text
+# RangeAssignor (eager)
+revoked  [0, 1, 2, 3]
+assigned [2, 3]
+
+# CooperativeStickyAssignor
+revoked  [2, 3]          ← partition 0 và 1 không hề bị ngắt
+assigned []              ← không nhận thêm gì, vẫn giữ 0 và 1
+```
+
+Bật bằng một dòng cấu hình:
+
+```properties
+partition.assignment.strategy=org.apache.kafka.clients.consumer.CooperativeStickyAssignor
+```
+
+Với một group **đang chạy** eager, đừng đổi thẳng. Hãy rolling restart hai lần: lần đầu khai báo cả hai assignor, lần sau bỏ cái cũ.
+
+### Tắt êm và bị giết khác nhau bao xa?
+
+Mình đặt `session.timeout.ms` là 10 giây rồi tắt consumer thứ hai theo hai cách:
+
+| Cách tắt | Consumer còn lại nhận lại partition sau |
+| --- | --- |
+| `SIGTERM`, consumer gọi `close()` | **2,2 giây** |
+| `kill -9` | **11,2 giây** |
+
+Hai lần đo dùng hai assignor khác nhau, nhưng chênh lệch chủ yếu đến từ việc phải chờ hết session timeout. Với giá trị mặc định 45 giây, mỗi lần pod bị giết đột ngột là một đoạn partition đứng yên gần một phút. Hãy bắt tín hiệu tắt và gọi `close()`, đồng thời để Kubernetes chờ đủ lâu trước khi giết pod.
+
+### Giảm rebalance
+
+- **Cooperative assignor**, để mỗi lần rebalance ít ảnh hưởng hơn.
+- **Static membership**: đặt `group.instance.id` cố định cho mỗi pod. Pod khởi động lại trong thời hạn session timeout thì nhận lại đúng partition cũ mà không gây rebalance.
+- **Giao thức group mới** (`group.protocol=consumer`, dùng chính thức từ Kafka 4.0): broker tính việc phân chia và chuyển dần từng phần, không còn điểm dừng chung của cả group. Hãy kiểm tra thư viện của bạn đã hỗ trợ chưa.
+
+<Callout type="tip" title="Commit trước khi mất partition">
+Trong callback `onPartitionsRevoked`, hãy hoàn tất việc đang làm và commit offset. Nếu không, consumer mới sẽ xử lý lại phần đó. Trùng vẫn có thể xảy ra, nên xử lý phải [idempotent](../kafka-outbox-idempotent-consumer/).
+</Callout>
+
+## Tầng 7: những khái niệm đặc trưng khác
+
+**Poison pill.** Một message hỏng làm consumer lỗi, đọc lại, lại lỗi. Cả partition kẹt sau nó. Hãy thử lại vài lần rồi chuyển sang **dead-letter topic**. Nhưng khi lỗi nằm ở hạ tầng, như database chết, thì nên tạm dừng thay vì đẩy mọi message vào đó.
+
+**Hot partition.** Một key chiếm phần lớn lưu lượng sẽ làm một partition quá tải, còn các partition khác thì rảnh. Thêm consumer không giúp được. Cần chọn key phân bố đều hơn, hoặc tách key nóng thành nhiều key con và chấp nhận mất thứ tự giữa chúng.
+
+**Transaction.** Ghi vào nhiều partition và commit offset như một khối: thành công hết hoặc không gì cả. Consumer cần `isolation.level=read_committed` để bỏ qua dữ liệu của transaction bị huỷ. Phạm vi chỉ nằm trong Kafka, không bao gồm database của bạn.
+
+**Backpressure.** Consumer Kafka **tự kéo** dữ liệu, nên khi chậm nó chỉ kéo ít đi, còn dữ liệu nằm chờ trên đĩa. Đây là lý do Kafka làm bộ đệm rất tốt cho các đợt tải đột ngột.
+
+## Các cấu hình đáng nhớ
+
+| Phía | Cấu hình | Gợi ý ban đầu |
+| --- | --- | --- |
+| Topic | `replication.factor` | 3 |
+| Topic | `min.insync.replicas` | 2 |
+| Producer | `acks` | `all` |
+| Producer | `enable.idempotence` | `true` |
+| Consumer | `enable.auto.commit` | `false`, commit sau khi xử lý |
+| Consumer | `max.poll.records` | Đủ nhỏ để xong trước `max.poll.interval.ms` |
+| Consumer | `partition.assignment.strategy` | Cooperative sticky |
+
+## Checklist
+
+- [ ] Replication factor 3, `min.insync.replicas=2`, `acks=all`.
+- [ ] Theo dõi lag theo **từng partition** và theo thời gian trễ.
+- [ ] Retention dài hơn nhiều so với thời gian sửa một sự cố.
+- [ ] Biết thời gian xử lý lô chậm nhất, và nó thấp hơn `max.poll.interval.ms`.
+- [ ] Consumer bắt tín hiệu tắt, commit rồi gọi `close()`.
+- [ ] Có dead-letter topic, và có người xem nó.
+- [ ] Đã thử giết một consumer khi đang có tải.

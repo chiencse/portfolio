@@ -1,0 +1,36 @@
+---
+const brokers = [
+  { x: 12, name: 'Broker 1', rows: ['P0 · leader', 'P2 · follower', 'P1 · follower'] },
+  { x: 252, name: 'Broker 2', rows: ['P1 · leader', 'P0 · follower', 'P2 · follower'] },
+  { x: 492, name: 'Broker 3', rows: ['P2 · leader', 'P1 · follower', 'P0 · follower'] },
+];
+---
+
+<svg viewBox="0 0 720 324" role="img" aria-label="Ba broker, ba partition: mỗi broker làm leader của một partition và follower của hai partition còn lại">
+  <defs>
+    <marker id="kr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"></path>
+    </marker>
+    <marker id="kr-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head-accent"></path>
+    </marker>
+  </defs>
+  <rect x="270" y="12" width="180" height="42" rx="8" class="box-info"></rect>
+  <text x="360" y="37" text-anchor="middle" class="c">Producer (key → partition)</text>
+  {brokers.map((b) => (
+    <g>
+      <rect x={b.x} y="92" width="216" height="196" rx="16" class="box-ghost" />
+      <text x={b.x === 492 ? 692 : b.x + 16} y="116" text-anchor={b.x === 492 ? 'end' : 'start'} class="t">{b.name}</text>
+      {b.rows.map((r, j) => (
+        <g>
+          <rect x={b.x + 16} y={128 + j * 50} width="184" height="40" rx="8" class={j === 0 ? 'box-accent' : 'box'} />
+          <text x={b.x + 108} y={152 + j * 50} text-anchor="middle" class="c">{r}</text>
+        </g>
+      ))}
+      <path d={`M${360 + (b.x - 252) / 6} 54 L${b.x + 108} 124`} class="edge-accent" marker-end="url(#kr-accent)" />
+    </g>
+  ))}
+  <path d="M212 152 L264 194" class="edge dashed" marker-end="url(#kr)"></path>
+  <path d="M452 152 L504 194" class="edge dashed" marker-end="url(#kr)"></path>
+  <text x="360" y="312" text-anchor="middle" class="s">Nét liền: ghi vào leader. Nét đứt: follower chép từ leader (vẽ hai ví dụ).</text>
+</svg>

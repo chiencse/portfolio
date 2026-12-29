@@ -1,0 +1,42 @@
+<svg viewBox="0 0 720 254" role="img" aria-label="Partition gồm nhiều segment, segment quá hạn bị xoá nguyên file; compaction giữ lại bản mới nhất của từng key">
+  <defs>
+    <marker id="ks" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"></path></marker>
+  </defs>
+  <text x="12" y="28" text-anchor="start" class="t">Một partition trên đĩa</text>
+  <rect x="12" y="42" width="164" height="54" rx="8" class="box-warn"></rect>
+  <text x="94" y="65" text-anchor="middle" class="c">Segment 1</text>
+  <text x="94" y="82" text-anchor="middle" class="s">offset 0 – 999</text>
+  <rect x="188" y="42" width="164" height="54" rx="8" class="box"></rect>
+  <text x="270" y="65" text-anchor="middle" class="c">Segment 2</text>
+  <text x="270" y="82" text-anchor="middle" class="s">offset 1000 – 1999</text>
+  <rect x="364" y="42" width="164" height="54" rx="8" class="box"></rect>
+  <text x="446" y="65" text-anchor="middle" class="c">Segment 3</text>
+  <text x="446" y="82" text-anchor="middle" class="s">offset 2000 – 2999</text>
+  <rect x="540" y="42" width="164" height="54" rx="8" class="box-accent"></rect>
+  <text x="622" y="65" text-anchor="middle" class="c">Segment 4</text>
+  <text x="622" y="82" text-anchor="middle" class="s">đang ghi</text>
+  <text x="94" y="116" text-anchor="middle" class="s fill-warn">quá hạn → xoá cả file</text>
+  <text x="622" y="116" text-anchor="middle" class="s fill-accent">ghi nối vào cuối</text>
+  <text x="12" y="160" text-anchor="start" class="t">Compaction: giữ bản mới nhất của mỗi key</text>
+  <rect x="12" y="176" width="58" height="40" rx="8" class="box-warn"></rect>
+  <text x="41" y="200" text-anchor="middle" class="c">A=1</text>
+  <rect x="78" y="176" width="58" height="40" rx="8" class="box"></rect>
+  <text x="107" y="200" text-anchor="middle" class="c">B=1</text>
+  <rect x="144" y="176" width="58" height="40" rx="8" class="box-warn"></rect>
+  <text x="173" y="200" text-anchor="middle" class="c">A=2</text>
+  <rect x="210" y="176" width="58" height="40" rx="8" class="box-warn"></rect>
+  <text x="239" y="200" text-anchor="middle" class="c">C=1</text>
+  <rect x="276" y="176" width="58" height="40" rx="8" class="box"></rect>
+  <text x="305" y="200" text-anchor="middle" class="c">A=3</text>
+  <rect x="342" y="176" width="58" height="40" rx="8" class="box"></rect>
+  <text x="371" y="200" text-anchor="middle" class="c">C=null</text>
+  <path d="M410 196 H466" class="edge" marker-end="url(#ks)"></path>
+  <rect x="474" y="176" width="70" height="40" rx="8" class="box-accent"></rect>
+  <text x="509" y="200" text-anchor="middle" class="c">B=1</text>
+  <rect x="554" y="176" width="70" height="40" rx="8" class="box-accent"></rect>
+  <text x="589" y="200" text-anchor="middle" class="c">A=3</text>
+  <rect x="634" y="176" width="70" height="40" rx="8" class="box-accent"></rect>
+  <text x="669" y="200" text-anchor="middle" class="c">C=null</text>
+  <text x="12" y="240" text-anchor="start" class="s">cam: bản cũ, sẽ bị bỏ</text>
+  <text x="708" y="240" text-anchor="end" class="s">C=null (tombstone) rồi cũng được dọn</text>
+</svg>

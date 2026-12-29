@@ -1,0 +1,162 @@
+---
+title: 'Chống trùng hàng tỉ sự kiện Kafka bằng Redis Cluster: một bài toán thật'
+description: Một lệnh SET NX tưởng như đủ, cho tới khi nó cần hàng trăm GB RAM. Cách mình tính dung lượng, so sánh các kiểu lưu, tìm lỗ hổng trong luồng xử lý và lên kế hoạch chuyển sang cluster mà không cộng điểm hai lần.
+pubDate: 2026-12-29T22:20:00+07:00
+tags: [redis, redis-cluster, kafka, distributed-systems, architecture]
+---
+
+import Figure from '@/components/blog/Figure.astro';
+import Callout from '@/components/blog/Callout.astro';
+import DedupPipeline from '@/components/diagrams/DedupPipeline.astro';
+
+Đây là bài toán mình đang làm, đã lược bỏ tên và số liệu nội bộ. Hệ thống đọc log hành vi người chơi từ Kafka, rồi cộng điểm cho các chiến dịch. Kafka giao **ít nhất một lần**, nên cùng một log có thể tới hai lần. Cộng điểm lại không idempotent: trùng một log là thừa một lần điểm.
+
+Phần chống trùng đang nằm trên Redis chung với quota và bộ đếm. Sắp tới có một nguồn log rất lớn, và câu hỏi là: **có nên tách ra một Redis Cluster riêng, và cần sửa gì trước?** Bài viết dừng ở phần phân tích và kế hoạch; hệ thống mới chưa chạy production.
+
+## Điểm xuất phát
+
+Mỗi message để lại một key, sống 24 giờ:
+
+```text
+SET dedup:<nguồn>:<topic>:<partition>:<offset> 1 NX EX 86400
+```
+
+Trả về `OK` là lần đầu, trả về rỗng là trùng nên bỏ qua. Không cần transaction, không cần Lua, và **mỗi lần chỉ đụng một key**, nên không bao giờ dính `CROSSSLOT` khi lên cluster.
+
+## Tính RAM trước khi xin máy
+
+```text
+RAM = message/giây × TTL (giây) × byte mỗi key
+```
+
+Hai số đầu là chuyện nghiệp vụ. Số thứ ba mình đo trên Redis 8.10.1 (ARM64) bằng cách ghi 500.000 ID rồi lấy chênh lệch `used_memory`:
+
+| Cách lưu | Byte mỗi ID | Đánh đổi |
+| --- | --- | --- |
+| String, key đầy đủ, có TTL | **106** | Đơn giản nhất |
+| String, key rút gọn (`d:7:12:900000001`), có TTL | **76** | Key khó đọc hơn khi debug |
+| Hash 100 field, TTL từng field (`HSETEX`) | **21** | Cần Redis 8.0+ |
+| Set 100 số nguyên mỗi bucket | **5** | Chỉ có TTL cho cả bucket |
+| Bloom filter, sai số 0,1% | **2** | Có thể báo trùng nhầm |
+
+Riêng việc rút ngắn tên key đã tiết kiệm gần 30%. Con số thực tế còn phụ thuộc phiên bản Redis, độ dài key và lúc bảng băm mở rộng, nên bạn hãy đo với đúng key của mình.
+
+Với cách đơn giản nhất và TTL 24 giờ:
+
+| Message/giây | Số key | Theo số đo (106 B) | Khi lập kế hoạch (150 B) |
+| --- | --- | --- | --- |
+| 1.000 | 86 triệu | ~9 GB | ~13 GB |
+| 5.000 | 432 triệu | ~46 GB | ~65 GB |
+| 15.000 | 1,3 tỉ | ~137 GB | ~194 GB |
+
+Mình dùng 150 byte khi lập kế hoạch để chừa chỗ cho key dài hơn. Phân mảnh bộ nhớ và buffer cho replica cần cộng thêm 30–50% nữa. Đây cũng mới là RAM của **master**, có replica thì nhân đôi.
+
+<Callout type="warning" title="Vì sao không chọn Bloom filter dù rẻ gấp 50 lần?">
+Bloom filter không bỏ sót ID đã thêm, nhưng có thể báo "đã thấy" cho một log **chưa từng xuất hiện**. Ở đây, báo nhầm nghĩa là người chơi làm thật mà không được điểm. Sai số 0,1% trên một tỉ log là khoảng một triệu lượt mất điểm. Nó hợp với việc đếm lượt xem gần đúng, không hợp với điểm và tiền.
+</Callout>
+
+## Vì sao tách riêng, và vì sao cluster
+
+1. **Cô lập rủi ro.** Dedup lớn theo lưu lượng, còn quota và số dư thì nhỏ nhưng quý. Để dedup làm đầy bộ nhớ là kéo cả hai cùng chết.
+2. **Không thể đưa sang Redis cache.** Dedup trông như dữ liệu tạm, nhưng mất key là cộng điểm hai lần. Nó cần `noeviction`, replica và AOF. Cách phân loại này mình viết ở [bài về chiến lược dùng Redis](../redis-chien-luoc-dung-dung/).
+3. **Mở rộng bằng cách thêm shard.** Lệnh chỉ đụng một key và ID phân bố đều, nên dữ liệu trải đều ra các shard. Đây gần như là trường hợp lý tưởng cho [Redis Cluster](../redis-cluster-tu-slot-den-failover/).
+
+## Thêm máy không sửa được những lỗ hổng này
+
+Phần đáng giá nhất không phải là chọn cấu hình, mà là đi theo đường của **một** log từ đầu tới cuối và hỏi "chỗ này hỏng thì sao?".
+
+<Figure caption="Luồng đề xuất: lọc trước khi chống trùng, và tạm dừng khi Redis lỗi.">
+  <DedupPipeline />
+</Figure>
+
+### 1. Chống trùng cho cả những log không ai cần
+
+Bước dedup chạy **trước** khi biết có chiến dịch nào quan tâm tới log, nên RAM tăng theo toàn bộ topic. Chuyển một bộ lọc rẻ lên trước là cách tiết kiệm lớn nhất: nếu chỉ 5% log có ích thì số key giảm 20 lần. Không cách nén key nào ở bảng trên đi kèm ít đánh đổi như vậy.
+
+### 2. Offset không phải là danh tính của sự kiện
+
+`topic:partition:offset` nhận ra việc **Kafka giao lại** cùng một message. Nó không nhận ra việc **bên gửi gửi hai lần**, vì hai lần gửi có hai offset khác nhau.
+
+Muốn chặn cả trường hợp đó thì cần một ID nghiệp vụ, ví dụ mã giao dịch. Nhưng đừng tự ghép vài trường rồi hy vọng nó duy nhất: nếu đoán sai, hai hành động thật bị coi là một và người chơi mất điểm. Bên phát sinh dữ liệu phải xác nhận.
+
+### 3. Redis lỗi thì mọi message đổ vào dead-letter
+
+Dead-letter queue dành cho message **hỏng**. Khi Redis chết thì message vẫn tốt, chỉ là hạ tầng đang lỗi. Ở 5.000 message/giây, hai phút gián đoạn tạo ra 600.000 dòng dead-letter, kéo theo cả database và một đợt replay lớn.
+
+Cách đúng là tạm dừng, không commit offset, và để Kafka làm bộ đệm:
+
+```go title="Phân biệt message hỏng với hạ tầng hỏng"
+for backoff := 200 * time.Millisecond; ; backoff = min(backoff*2, 10*time.Second) {
+	err := handle(ctx, msg)
+	switch {
+	case err == nil:
+		return commit(ctx, msg)
+	case errors.Is(err, ErrDedupUnavailable): // hạ tầng lỗi: giữ nguyên offset, thử lại
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+	default: // message hỏng: cất riêng rồi đi tiếp
+		if err := deadLetter(ctx, msg, err); err != nil {
+			return err
+		}
+		return commit(ctx, msg)
+	}
+}
+```
+
+Consumer vẫn phải giữ liên lạc với broker trong lúc chờ. Nhiều client có `pause` và `resume` cho việc này; nếu không, group sẽ rebalance liên tục.
+
+### 4. Đánh dấu "đã thấy" trước khi xử lý xong
+
+```text
+1. SET NX           → OK
+2. cộng điểm        → lỗi, hoặc process chết
+3. Kafka giao lại   → SET NX trả về rỗng → bỏ qua → mất điểm
+```
+
+Đây là at-most-once trá hình. Có ba mức xử lý:
+
+- **Xoá key khi xử lý lỗi.** Dễ làm, nhưng không cứu được khi process chết.
+- **Hai trạng thái.** Ghi `processing` với TTL ngắn, xong việc thì đổi thành `done` với TTL dài. Lần giao lại gặp `processing` thì chờ rồi thử lại, chứ không coi là trùng. Vẫn còn một khe hẹp: đã cộng điểm nhưng chết trước khi ghi `done`.
+- **Ghi ID và điểm trong cùng transaction database.** Kín nhất, đổi lại database phải ghi nhiều hơn. Chi tiết ở [bài về idempotent consumer](../kafka-outbox-idempotent-consumer/).
+
+<Callout type="tip" title="Hai lớp, mỗi lớp một việc">
+Redis lọc phần lớn bản trùng với chi phí thấp. Với những thao tác không được phép sai, database giữ một unique constraint làm lớp chặn cuối. Khi đó, vài key mất lúc failover không còn là sự cố.
+</Callout>
+
+## Chuyển sang cluster mà không cộng trùng
+
+Đổi chỗ chứa key khi đang chạy có một cái bẫy: key cũ nằm lại Redis cũ. Message được giao lại ngay sau lúc chuyển sẽ không thấy key ở nơi mới, và bị cộng lần hai.
+
+| Cách chuyển | Ưu | Nhược |
+| --- | --- | --- |
+| Đọc cả hai nơi trong một vòng TTL | Không cần dừng nguồn nào | Thêm code tạm, gấp đôi lượt đọc |
+| Chép key sang trước | Chuyển một lần là xong | Khó chép đủ khi vẫn đang ghi |
+| **Chọn nơi lưu theo từng nguồn, chỉ đổi khi nguồn đang tắt** | Không cần code tạm, ảnh hưởng nhỏ | Hai nơi cùng tồn tại lâu hơn |
+
+Ban đầu mình nghiêng về đọc hai nơi. Sau khi bàn lại, phương án thứ ba thắng: nguồn đang chạy ở yên chỗ cũ, chỉ nguồn lớn sắp bật dùng cluster. Các nguồn khác chuyển dần khi chúng ngừng chạy. Hệ thống **từ chối** đổi nơi lưu khi nguồn đang bật, để quy tắc này không phụ thuộc vào trí nhớ của ai.
+
+Phương án tốt nhất hoá ra là phương án **không cần migration**.
+
+## Kế hoạch kiểm thử
+
+| Thử | Đạt khi |
+| --- | --- |
+| Gửi lại đúng một log | Điểm không đổi |
+| Tăng giảm số consumer khi đang có tải | Tổng điểm khớp số log hợp lệ |
+| Tắt cluster 2 phút | Lag tăng rồi tự hết, không có dòng dead-letter nào |
+| Giết một master khi đang có tải | Số lượt cộng trùng đo được và chấp nhận được |
+| Tải gấp đôi cao điểm, thêm shard giữa chừng | Latency p99 trong ngưỡng, RAM khớp công thức |
+| Chạy qua một vòng TTL | RAM đi ngang, không tăng mãi |
+
+Dòng cuối rất dễ bị quên: bài test 1 giờ với TTL 24 giờ chỉ cho bạn thấy khoảng 4% lượng RAM thật. Hãy rút ngắn TTL trong môi trường test để nhìn được trạng thái ổn định.
+
+## Điều mình rút ra
+
+- **Tính trước khi xin.** Một phép nhân ba số cho biết cần 13 GB hay 194 GB.
+- **Giảm việc trước khi thêm máy.** Lọc sớm hiệu quả hơn mọi mẹo nén key.
+- **Hỏi "mất key thì sao?"** trước khi hỏi "cấu hình thế nào?".
+- **Hạ tầng lỗi khác với dữ liệu lỗi**, nên đừng xử lý giống nhau.
+- **Cluster giải quyết dung lượng, không giải quyết tính đúng.** Phần đúng vẫn nằm ở thứ tự các bước trong code của bạn.

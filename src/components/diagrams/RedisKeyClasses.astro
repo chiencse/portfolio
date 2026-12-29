@@ -1,0 +1,28 @@
+---
+const cols = [
+  { x: 12, cls: 'box-warn', fill: 'fill-warn', head: 'Sai dữ liệu', sub: 'Redis là sổ cái', items: ['Khoá chống trùng', 'Quota, bộ đếm, số dư', 'Khoá bảo vệ nghiệp vụ'], conf: 'noeviction + replica + AOF' },
+  { x: 372, cls: 'box-accent', fill: 'fill-accent', head: 'Chỉ là cache miss', sub: 'Redis là bản sao', items: ['Metadata đọc từ database', 'Kết quả gọi API ngoài', 'Bảng xếp hạng dựng sẵn'], conf: 'allkeys-lru / lfu + TTL' },
+];
+---
+
+<svg viewBox="0 0 720 330" role="img" aria-label="Phân loại key Redis: mất key gây sai dữ liệu thì dùng noeviction và replica; mất key chỉ là cache miss thì cho phép evict">
+  <rect x="190" y="12" width="340" height="44" rx="12" class="box"></rect>
+  <text x="360" y="39" text-anchor="middle" class="t">Key này biến mất ngay bây giờ thì sao?</text>
+  <path d="M300 56 L180 84" class="edge-warn"></path>
+  <path d="M420 56 L540 84" class="edge-accent"></path>
+  {cols.map((c) => (
+    <g>
+      <rect x={c.x} y="86" width="336" height="232" rx="16" class="box-ghost" />
+      <text x={c.x + 18} y="114" class={`t ${c.fill}`}>{c.head}</text>
+      <text x={c.x + 18} y="133" class="s">{c.sub}</text>
+      {c.items.map((t, i) => (
+        <g>
+          <rect x={c.x + 18} y={146 + i * 40} width="300" height="32" rx="8" class="box" />
+          <text x={c.x + 168} y={167 + i * 40} text-anchor="middle" class="c">{t}</text>
+        </g>
+      ))}
+      <rect x={c.x + 18} y="272" width="300" height="34" rx="8" class={c.cls} />
+      <text x={c.x + 168} y="294" text-anchor="middle" class="c mono">{c.conf}</text>
+    </g>
+  ))}
+</svg>

@@ -1,0 +1,32 @@
+---
+const shards = [
+  { x: 12, name: 'Shard A', range: 'slot 0 – 5460', key: 'order:2 → 2117' },
+  { x: 252, name: 'Shard B', range: 'slot 5461 – 10922', key: 'order:3 → 6244' },
+  { x: 492, name: 'Shard C', range: 'slot 10923 – 16383', key: 'order:1 → 14374' },
+];
+---
+
+<svg viewBox="0 0 720 300" role="img" aria-label="Redis Cluster chia 16384 slot cho ba shard, mỗi shard có một master và một replica; key được băm CRC16 để chọn slot">
+  <defs>
+    <marker id="rs-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head-accent"></path>
+    </marker>
+  </defs>
+  <rect x="200" y="12" width="320" height="44" rx="12" class="box-accent"></rect>
+  <text x="360" y="39" text-anchor="middle" class="t mono">slot = CRC16(key) mod 16384</text>
+  {shards.map((s) => (
+    <g>
+      <line x1="360" y1="56" x2={s.x + 108} y2="90" class="edge-accent" marker-end="url(#rs-arrow)" />
+      <rect x={s.x} y="92" width="216" height="196" rx="16" class="box-ghost" />
+      <text x={s.x + 16} y="118" class="t">{s.name}</text>
+      <text x={s.x + 16} y="137" class="s mono">{s.range}</text>
+      <rect x={s.x + 16} y="150" width="184" height="50" rx="8" class="box-accent" />
+      <text x={s.x + 108} y="170" text-anchor="middle" class="c">master</text>
+      <text x={s.x + 108} y="189" text-anchor="middle" class="s mono">{s.key}</text>
+      <line x1={s.x + 108} y1="200" x2={s.x + 108} y2="238" class="edge dashed" />
+      <text x={s.x + 118} y="224" class="s">bất đồng bộ</text>
+      <rect x={s.x + 16} y="240" width="184" height="34" rx="8" class="box" />
+      <text x={s.x + 108} y="262" text-anchor="middle" class="c">replica</text>
+    </g>
+  ))}
+</svg>

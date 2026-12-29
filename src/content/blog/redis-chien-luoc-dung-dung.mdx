@@ -1,0 +1,160 @@
+---
+title: 'Redis dùng cho đúng: cache, quota, khoá và câu hỏi "mất key thì sao?"'
+description: Redis vừa là cache vừa là sổ cái, và trộn hai vai trò đó là nguồn gốc của nhiều sự cố. Cách phân loại key, chọn eviction, chống cache stampede, viết quota và khoá bằng Lua cho đúng.
+pubDate: 2026-12-29T22:00:00+07:00
+tags: [redis, distributed-systems, backend]
+---
+
+import Figure from '@/components/blog/Figure.astro';
+import Callout from '@/components/blog/Callout.astro';
+import RedisKeyClasses from '@/components/diagrams/RedisKeyClasses.astro';
+
+Redis dễ dùng đến mức ta hay bỏ qua câu hỏi quan trọng nhất: **dữ liệu trong đó có được phép mất không?** Bài này bắt đầu từ câu hỏi đó, rồi đi qua các mẫu dùng Redis hay gặp nhất và chỗ dễ sai của từng mẫu.
+
+## Vì sao Redis nhanh, và cái giá của nó
+
+Dữ liệu nằm trong RAM, và các lệnh được thực thi **tuần tự trên một luồng chính**. Nhờ vậy mỗi lệnh là nguyên tử mà không cần khoá. Các bản mới có thêm luồng phụ cho việc đọc ghi mạng, nhưng phần thực thi lệnh vẫn tuần tự.
+
+Mặt trái: **một lệnh chậm làm mọi client phải chờ**. `KEYS *` trên vài triệu key, `HGETALL` một hash khổng lồ hay một script Lua lặp quá lâu đều chặn cả server.
+
+- Dùng `SCAN` thay cho `KEYS`.
+- Dùng `UNLINK` thay cho `DEL` khi xoá key lớn, vì bộ nhớ được giải phóng ở luồng nền.
+- Gom nhiều lệnh nhỏ vào một **pipeline**. Phần lớn thời gian của một lệnh Redis là đường truyền mạng, không phải lúc thực thi.
+
+## Câu hỏi phân loại: mất key thì sao?
+
+<Figure caption="Hai loại key cần hai cấu hình trái ngược nhau, nên tốt nhất là nằm ở hai Redis khác nhau.">
+  <RedisKeyClasses />
+</Figure>
+
+<Callout type="concept" title="Redis là cache">
+Mất key chỉ khiến lần đọc sau chậm hơn, vì dữ liệu gốc vẫn nằm trong database. Đầy bộ nhớ thì cứ để Redis tự xoá key ít dùng.
+</Callout>
+
+<Callout type="concept" title="Redis là sổ cái">
+Mất key là **sai nghiệp vụ**: trừ quota hai lần, cộng điểm hai lần, cấp trùng quà. Đầy bộ nhớ thì phải **báo lỗi**, không được âm thầm xoá.
+</Callout>
+
+`maxmemory-policy` áp dụng cho **cả server**. Để chung hai loại thì chọn chính sách nào cũng có một bên chịu thiệt: `allkeys-lru` có thể xoá mất quota, còn `noeviction` thì cache phình ra làm lệnh ghi quota bị từ chối. Đánh số database khác nhau (`SELECT 1`) không giúp gì, vì các database vẫn chung bộ nhớ và chung luồng thực thi.
+
+<Callout type="tip" title="Khi không chắc">
+Nếu bạn không giải thích được vì sao mất key này chỉ là cache miss, hãy coi nó là sổ cái. "Khoá" cũng phải xét theo thứ nó bảo vệ: khoá chống trừ tiền hai lần là sổ cái, còn khoá chống dựng lại cache hai lần thì mất cũng chỉ tốn thêm một lần tính.
+</Callout>
+
+## Mẫu 1: cache-aside, và ba cách nó làm sập database
+
+Cache-aside rất đơn giản: đọc cache, không có thì đọc database rồi ghi lại vào cache. Rắc rối nằm ở lúc cache **không** có dữ liệu.
+
+| Hiện tượng | Nguyên nhân | Cách xử lý |
+| --- | --- | --- |
+| **Stampede** | Một key nóng hết hạn, hàng nghìn request cùng đọc database | Gộp request (singleflight), khoá dựng lại cache |
+| **Avalanche** | Rất nhiều key hết hạn cùng lúc | Cộng thêm một khoảng ngẫu nhiên vào TTL |
+| **Penetration** | Hỏi liên tục một ID không tồn tại | Cache cả kết quả "không có" với TTL ngắn |
+
+```go title="Cache-aside có đủ ba lớp bảo vệ"
+func (r *Repo) GetProduct(ctx context.Context, id string) (*Product, error) {
+	key := "product:" + id
+	raw, err := r.rdb.Get(ctx, key).Result()
+	if err == nil {
+		return decode(raw) // "null" được decode thành nil: không tồn tại
+	}
+	// Lỗi Redis hay cache miss đều đi tiếp xuống database: cache hỏng không được làm hỏng API.
+
+	v, err, _ := r.group.Do(key, func() (any, error) { // singleflight: gộp request trùng trong process
+		p, err := r.db.FindProduct(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		ttl := 10*time.Minute + rand.N(2*time.Minute) // jitter: tránh hết hạn đồng loạt
+		if p == nil {
+			ttl = 30 * time.Second // cache cả "không có"
+		}
+		_ = r.rdb.Set(ctx, key, encode(p), ttl).Err()
+		return p, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*Product), nil
+}
+```
+
+Khi dữ liệu thay đổi, hãy **ghi database trước rồi xoá cache**, thay vì cập nhật cache. Hai request ghi đồng thời có thể cập nhật cache ngược thứ tự và để lại giá trị cũ. Cách xoá vẫn còn một khe đua rất hẹp, nên TTL luôn là lưới an toàn cuối cùng.
+
+## Mẫu 2: quota và bộ đếm, cần "đọc rồi quyết định" nguyên tử
+
+Đoạn này trông hợp lý nhưng sai:
+
+```go
+used, _ := rdb.Get(ctx, key).Int()
+if used < limit {          // hai request cùng đọc thấy 99/100
+	rdb.Incr(ctx, key)     // cả hai cùng tăng → 101/100
+}
+```
+
+Từng lệnh là nguyên tử, nhưng **khoảng giữa hai lệnh** thì không. Cách sửa là đưa cả quyết định vào một script Lua, vì Redis chạy trọn script mà không xen lệnh khác vào:
+
+```lua title="reserve_quota.lua"
+-- KEYS[1]: bộ đếm; ARGV: số lượng cần, giới hạn, TTL (giây)
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if used + tonumber(ARGV[1]) > tonumber(ARGV[2]) then
+  return -1
+end
+local now = redis.call('INCRBY', KEYS[1], ARGV[1])
+if now == tonumber(ARGV[1]) then
+  redis.call('EXPIRE', KEYS[1], ARGV[3])
+end
+return now
+```
+
+<Callout type="warning" title="Nguyên tử không có nghĩa là rollback">
+Script Lua lỗi giữa chừng thì những lệnh đã ghi **vẫn còn đó**. Hãy kiểm tra mọi điều kiện trước, rồi mới ghi. Client timeout cũng không có nghĩa là script chưa chạy: có thể nó đã chạy xong nhưng câu trả lời bị mất. Muốn thử lại an toàn thì cần thêm một ID cho mỗi lần giữ chỗ.
+</Callout>
+
+## Mẫu 3: khoá phân tán
+
+```go
+token := uuid.NewString()
+ok, err := rdb.SetNX(ctx, "lock:order:42", token, 10*time.Second).Result()
+```
+
+Hai chi tiết quyết định khoá này đúng hay sai:
+
+1. **Luôn có TTL**, nếu không process chết là khoá kẹt mãi mãi.
+2. **Chỉ xoá khoá của chính mình.** Nếu bạn xử lý lâu hơn 10 giây, khoá đã sang tay người khác. Gọi `DEL` thẳng là xoá nhầm khoá của họ.
+
+```lua title="unlock.lua"
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+```
+
+Ngay cả khi viết đúng, khoá Redis vẫn chỉ là khoá **tối ưu**. Process có thể bị dừng (GC, máy treo) lâu hơn TTL rồi tỉnh dậy và ghi tiếp, trong khi người khác đã giữ khoá. Với thao tác không được phép sai, hãy để database chặn lần cuối bằng unique constraint hoặc điều kiện version.
+
+## Mẫu 4: chống xử lý trùng
+
+`SET key 1 NX EX 86400` chỉ thành công ở lần đầu, nên một lệnh vừa kiểm tra vừa đánh dấu "đã thấy". Mẫu này rất gọn, nhưng khi lượng sự kiện lớn thì nó trở thành bài toán dung lượng và vận hành thực sự. Mình viết riêng ở bài [Chống trùng hàng tỉ sự kiện Kafka bằng Redis Cluster](../chong-trung-su-kien-voi-redis-cluster/).
+
+## Độ bền: Redis giữ được bao nhiêu dữ liệu khi chết?
+
+| Cấu hình | Mất tối đa khi process hoặc máy chết | Ghi chú |
+| --- | --- | --- |
+| Không persistence | Tất cả | Hợp với cache thuần |
+| RDB (snapshot) | Từ lần snapshot gần nhất, thường là vài phút | File gọn, khởi động nhanh |
+| AOF `everysec` | Khoảng 1 giây | Cân bằng tốt cho sổ cái |
+| AOF `always` | Gần như không | Chậm hơn rõ rệt, vì fsync trước khi trả lời |
+
+Replica giúp **sống tiếp** khi một máy chết, nhưng việc sao chép là **bất đồng bộ**: master trả lời "OK" trước khi replica nhận được. Nghĩa là có replica rồi vẫn có thể mất vài lệnh ghi cuối cùng.
+
+## Checklist
+
+- [ ] Mỗi loại key trả lời được: mất nó là sai dữ liệu hay chỉ là cache miss?
+- [ ] Sổ cái và cache nằm ở hai Redis riêng, với `maxmemory-policy` khác nhau.
+- [ ] Mọi key cache đều có TTL, và TTL có jitter.
+- [ ] Logic "đọc rồi quyết định rồi ghi" nằm trong một lệnh hoặc một script Lua.
+- [ ] Khoá có TTL, có token, và chỉ chủ khoá mới xoá được.
+- [ ] Không dùng `KEYS` trên production.
+- [ ] Có alert cho bộ nhớ, latency và số key bị evict.
+
+Khi một máy không còn chứa nổi dữ liệu, bước tiếp theo là [Redis Cluster](../redis-cluster-tu-slot-den-failover/).

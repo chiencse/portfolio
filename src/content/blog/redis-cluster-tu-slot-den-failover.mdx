@@ -1,0 +1,130 @@
+---
+title: 'Redis Cluster: slot, MOVED, hash tag và chuyện gì xảy ra khi một master chết'
+description: Dựng một cluster 6 node bằng Docker rồi tự tay làm nó lỗi — MOVED, CROSSSLOT, giết master và đo thời gian gián đoạn. Kèm cách chọn hash tag, cấu hình client và khi nào chưa cần cluster.
+pubDate: 2026-12-29T22:10:00+07:00
+tags: [redis, redis-cluster, distributed-systems, backend]
+---
+
+import Figure from '@/components/blog/Figure.astro';
+import Callout from '@/components/blog/Callout.astro';
+import RedisSlots from '@/components/diagrams/RedisSlots.astro';
+
+Một Redis đơn bị giới hạn bởi RAM của một máy và một luồng thực thi. Replica giúp chịu lỗi và chia tải đọc, nhưng **không** tăng dung lượng, vì mỗi replica giữ toàn bộ dữ liệu. Redis Cluster giải quyết phần đó: chia key cho nhiều máy.
+
+Mọi kết quả trong bài được chạy thật trên Redis 8.10.1, cluster 3 master + 3 replica bằng Docker trên một laptop.
+
+## 16384 slot
+
+<Figure caption="Key được băm ra slot, slot thuộc về một shard. Các số slot trong hình là kết quả thật của CLUSTER KEYSLOT.">
+  <RedisSlots />
+</Figure>
+
+Cluster không gán key thẳng vào máy, mà qua một lớp trung gian gồm **16384 slot**. Thêm máy chỉ là chuyển bớt slot sang máy mới; công thức băm key không đổi, và những slot không chuyển thì không bị đụng tới.
+
+```bash title="Dựng thử cluster 6 node"
+docker network create rc
+for i in 1 2 3 4 5 6; do
+  docker run -d --name rc-$i --network rc redis:8.10.1-alpine \
+    redis-server --cluster-enabled yes --cluster-node-timeout 5000 --appendonly yes
+done
+
+nodes=$(for i in 1 2 3 4 5 6; do
+  docker inspect -f '{{(index .NetworkSettings.Networks "rc").IPAddress}}:6379' rc-$i
+done | xargs)
+docker exec rc-1 sh -c "redis-cli --cluster create $nodes --cluster-replicas 1 --cluster-yes"
+```
+
+## MOVED: hỏi nhầm máy
+
+Không có proxy ở giữa. Bạn hỏi nhầm máy thì máy đó **không chuyển tiếp hộ**, mà chỉ cho bạn địa chỉ đúng:
+
+```text
+> SET order:2 1
+OK
+> SET order:1 1
+(error) MOVED 14374 172.21.0.4:6379
+```
+
+Client hỗ trợ cluster sẽ lưu bản đồ slot, tự gửi lệnh tới đúng máy, và cập nhật bản đồ khi gặp `MOVED`. Trong lúc một slot đang được chuyển, bạn còn có thể gặp `ASK`, nghĩa là "chỉ riêng lần này, hãy hỏi máy kia".
+
+<Callout type="warning" title="Client phải biết mình đang nói chuyện với cluster">
+Dùng client Redis đơn trỏ vào một node của cluster thì khoảng 1/3 số key vẫn chạy (với 3 shard), phần còn lại báo `MOVED`. Lỗi kiểu "lúc được lúc không" này rất khó đoán. Với go-redis, `NewUniversalClient` ở nhiều phiên bản chỉ tạo cluster client khi nhận **từ hai địa chỉ** trở lên. Đưa vào một endpoint duy nhất là bạn nhận về client đơn mà không có cảnh báo nào.
+</Callout>
+
+```go title="Nói rõ ý định thay vì để thư viện đoán"
+rdb := redis.NewClusterClient(&redis.ClusterOptions{
+	Addrs: []string{"redis-0:6379", "redis-1:6379", "redis-2:6379"}, // chỉ là điểm khởi đầu
+	Password: os.Getenv("REDIS_PASSWORD"),
+})
+```
+
+Danh sách địa chỉ chỉ là **seed**: client hỏi một node bất kỳ còn sống để biết các node khác. Nên khai báo vài seed, để một node chết không làm ứng dụng không khởi động được.
+
+## CROSSSLOT và hash tag
+
+Lệnh đụng nhiều key chỉ chạy được khi mọi key nằm **cùng slot**. Transaction và script Lua cũng vậy:
+
+```text
+> MGET order:1 order:2
+(error) CROSSSLOT Keys in request don't hash to the same slot
+```
+
+**Hash tag** cho phép bạn ép các key về cùng slot: nếu key có phần nằm trong ngoặc nhọn thì chỉ phần đó được đem băm.
+
+```text
+> CLUSTER KEYSLOT {user:42}:cart
+(integer) 15880
+> CLUSTER KEYSLOT {user:42}:quota
+(integer) 15880
+> MSET {user:42}:cart a {user:42}:quota b
+OK
+```
+
+<Callout type="warning" title="Hash tag quá rộng làm mất tác dụng của cluster">
+Đặt tag `{app}` cho mọi key thì hết lỗi `CROSSSLOT`, nhưng toàn bộ dữ liệu dồn vào **một** shard. Tag nên là đơn vị nhỏ nhất cần thao tác nguyên tử cùng nhau, thường là user, đơn hàng hoặc một phòng chơi.
+</Callout>
+
+Tương tự, cluster không cứu được **hot key**. Một bộ đếm toàn hệ thống vẫn nằm trọn trên một shard dù bạn có 100 shard. Cách làm thường gặp là tách thành N bộ đếm con (`counter:0` đến `counter:15`), ghi ngẫu nhiên vào một cái và cộng lại khi đọc. Đổi lại, bạn không còn kiểm tra giới hạn tổng một cách nguyên tử được nữa.
+
+## Giết một master
+
+Mình ghi liên tục vào hai key ở hai shard khác nhau, rồi `docker kill` master của một shard. `cluster-node-timeout` là 5 giây:
+
+| Thời điểm | Shard bị giết | Shard khác |
+| --- | --- | --- |
+| Trước khi giết | OK | OK |
+| Giây 0 đến khoảng 6 | Không ghi được | OK |
+| Khoảng giây 6 đến 7 | Không ghi được | Không ghi được |
+| Từ khoảng giây 7 | OK, replica đã lên thay | OK |
+
+Hai điều rút ra:
+
+- **Failover không tức thì.** Các node phải mất liên lạc với master đủ `cluster-node-timeout` rồi mới bầu replica lên. Giá trị mặc định là 15 giây, nên thời gian gián đoạn sẽ dài hơn thử nghiệm này. Ứng dụng phải chịu được khoảng đó bằng cách thử lại có backoff.
+- **Shard khoẻ cũng có thể bị ảnh hưởng.** Mặc định `cluster-require-full-coverage yes` khiến cả cluster ngừng nhận lệnh khi có slot không ai phụ trách. Đây là cách giải thích hợp lý nhất cho khoảng 1 giây ở cột phải. Khi mình lặp lại thử nghiệm thì shard khác không bị ngắt, nên khoảng này ngắn và không phải lần nào cũng thấy.
+
+<Callout type="concept" title="Lệnh ghi đã báo OK vẫn có thể mất">
+Master trả lời client trước rồi mới gửi cho replica. Nếu master chết đúng khoảng giữa, replica lên thay sẽ không có lệnh ghi đó. Lệnh `WAIT 1 50` chờ ít nhất một replica xác nhận trong 50 ms, giúp thu hẹp khoảng hở nhưng **không** biến Redis thành hệ thống nhất quán mạnh.
+</Callout>
+
+## Khi nào chưa cần cluster
+
+| Nhu cầu | Lựa chọn |
+| --- | --- |
+| Tự chuyển sang máy dự phòng khi lỗi, dữ liệu vừa một máy | Một master + replica, dùng Sentinel hoặc dịch vụ managed |
+| Đọc nhiều, chấp nhận dữ liệu hơi cũ | Thêm replica để đọc |
+| Dữ liệu vượt RAM một máy, hoặc lượng ghi vượt một luồng | Redis Cluster |
+| Nhiều script Lua trên nhiều key không cùng nhóm | Ở lại Redis đơn, hoặc thiết kế lại key trước |
+
+Cái giá của cluster: chỉ có database 0, ràng buộc cùng slot, và nhiều node hơn để theo dõi. Dữ liệu thao tác **từng key một**, như cache hay khoá chống trùng, chuyển sang dễ nhất. Dữ liệu dùng nhiều script nhiều key thì khó nhất.
+
+## Checklist
+
+- [ ] Tối thiểu 3 master, mỗi master có replica nằm ở **máy vật lý khác**.
+- [ ] Dùng cluster client, khai báo nhiều seed.
+- [ ] Đã rà mọi lệnh nhiều key, transaction, script Lua về `CROSSSLOT`.
+- [ ] Hash tag nhỏ vừa đủ, có theo dõi độ lệch giữa các shard.
+- [ ] Đã thử giết một master khi đang có tải, không chỉ đọc tài liệu.
+- [ ] Đã thử thêm shard khi đang có tải.
+- [ ] Alert theo **từng shard**, không theo trung bình cả cluster.
+
+Bài tiếp theo áp dụng tất cả vào một bài toán thật: [Chống trùng hàng tỉ sự kiện Kafka bằng Redis Cluster](../chong-trung-su-kien-voi-redis-cluster/).

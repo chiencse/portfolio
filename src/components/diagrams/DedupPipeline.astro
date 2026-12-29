@@ -1,0 +1,35 @@
+---
+const steps = [
+  { x: 12, t: 'Kafka', s: 'at-least-once', cls: 'box' },
+  { x: 156, t: 'Lọc', s: 'bỏ log không ai dùng', cls: 'box-accent' },
+  { x: 300, t: 'Chống trùng', s: 'SET NX EX', cls: 'box-accent' },
+  { x: 444, t: 'Khớp luật', s: 'chiến dịch nào?', cls: 'box' },
+  { x: 588, t: 'Cộng điểm', s: 'không idempotent', cls: 'box-warn' },
+];
+---
+
+<svg viewBox="0 0 720 250" role="img" aria-label="Luồng xử lý sự kiện: Kafka, lọc, chống trùng bằng Redis Cluster, khớp luật, cộng điểm. Khi Redis lỗi thì tạm dừng partition thay vì đẩy vào dead-letter">
+  <defs>
+    <marker id="dp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head"></path>
+    </marker>
+    <marker id="dp-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="head-warn"></path>
+    </marker>
+  </defs>
+  {steps.map((s, i) => (
+    <g>
+      <rect x={s.x} y="30" width="120" height="60" rx="12" class={s.cls} />
+      <text x={s.x + 60} y="56" text-anchor="middle" class="t">{s.t}</text>
+      <text x={s.x + 60} y="76" text-anchor="middle" class="s" style="font-size:11px">{s.s}</text>
+      {i < 4 && <line x1={s.x + 120} y1="60" x2={s.x + 142} y2="60" class="edge" marker-end="url(#dp-arrow)" />}
+    </g>
+  ))}
+  <line x1="360" y1="90" x2="360" y2="146" class="edge" marker-end="url(#dp-arrow)"></line>
+  <rect x="250" y="148" width="220" height="60" rx="12" class="box-alt"></rect>
+  <text x="360" y="174" text-anchor="middle" class="t">Redis Cluster riêng</text>
+  <text x="360" y="194" text-anchor="middle" class="s">noeviction, 3 master + 3 replica</text>
+  <path d="M250 178 H72 V94" class="edge-warn dashed" marker-end="url(#dp-warn)"></path>
+  <text x="84" y="166" class="s fill-warn">Redis lỗi: dừng, thử lại</text>
+  <text x="360" y="236" text-anchor="middle" class="s">Offset Kafka chỉ được commit sau khi xử lý xong</text>
+</svg>
